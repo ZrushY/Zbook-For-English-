@@ -180,6 +180,44 @@
     letter-spacing: 0.08em;
   }
 
+  #dictBar {
+    padding: 10px 16px;
+    border-bottom: 2px solid #232323;
+    background: #EDF1F7;
+  }
+  #dictBar form { display: flex; gap: 8px; max-width: 640px; margin: 0 auto; }
+  #dictInput {
+    flex: 1;
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    padding: 8px 10px;
+    border: 1px solid #C9D6E8;
+    border-radius: 3px;
+    background: #FBF9F4;
+  }
+  #dictBar button {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    padding: 8px 12px;
+    background: #2B4C7E;
+    color: #FBF9F4;
+    border: none;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  #dictResult {
+    max-width: 640px;
+    margin: 10px auto 0;
+    font-size: 13px;
+  }
+  #dictResult .dr-word { font-size: 18px; font-weight: 700; }
+  #dictResult .dr-phon { color: #5A6470; margin-left: 6px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+  #dictResult .dr-pos { color: #2B4C7E; font-weight: 600; margin-top: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+  #dictResult .dr-def { margin: 4px 0; line-height: 1.4; }
+  #dictResult .dr-ex { color: #5A6470; font-style: italic; margin: 0 0 4px 14px; }
+  #dictResult .dr-listen { border: 1px solid #2B4C7E; color: #2B4C7E; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 11px; padding: 3px 8px; border-radius: 3px; margin-left: 8px; }
+  #dictResult .dr-error { color: #C0392B; }
+
   #installBanner {
     display: none;
     position: fixed;
@@ -217,6 +255,14 @@
   </div>
   <div class="progress-badge mono" id="progressBadge">0 / 5 units complete</div>
 </header>
+
+<div id="dictBar">
+  <form id="dictForm" onsubmit="return handleDictSubmit(event)">
+    <input id="dictInput" type="text" placeholder="Look up a word..." autocomplete="off" />
+    <button type="submit">Look up</button>
+  </form>
+  <div id="dictResult"></div>
+</div>
 
 <div id="tabs"></div>
 <main id="main"></main>
@@ -547,6 +593,49 @@ function startListening(unitId, exIdx, target) {
     }
   };
   recognition.start();
+}
+
+function handleDictSubmit(event) {
+  event.preventDefault();
+  const input = document.getElementById('dictInput');
+  const word = input.value.trim();
+  if (word) lookupWord(word);
+  return false;
+}
+
+async function lookupWord(word) {
+  const resultEl = document.getElementById('dictResult');
+  resultEl.innerHTML = `<p class="mono">Looking up “${word}”...</p>`;
+  try {
+    const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`);
+    if (!res.ok) {
+      resultEl.innerHTML = `<p class="dr-error">No definition found for “${word}”.</p>`;
+      return;
+    }
+    const data = await res.json();
+    resultEl.innerHTML = data.map(renderDictEntry).join('');
+  } catch (err) {
+    resultEl.innerHTML = `<p class="dr-error">Couldn't reach the dictionary — check your connection.</p>`;
+  }
+}
+
+function renderDictEntry(entry) {
+  const phon = entry.phonetic || (entry.phonetics.find(p => p.text) || {}).text || '';
+  const safeWord = entry.word.replace(/'/g, "\\'");
+  let html = `<div><span class="dr-word serif">${entry.word}</span>`;
+  if (phon) html += `<span class="dr-phon">${phon}</span>`;
+  html += `<button class="dr-listen" onclick="speakSentence('${safeWord}')">\u{1F50A}</button></div>`;
+
+  html += (entry.meanings || []).map(m => {
+    const defsHtml = (m.definitions || []).slice(0, 3).map(d => {
+      let s = `<p class="dr-def">• ${d.definition}</p>`;
+      if (d.example) s += `<p class="dr-ex">“${d.example}”</p>`;
+      return s;
+    }).join('');
+    return `<p class="dr-pos">${m.partOfSpeech}</p>${defsHtml}`;
+  }).join('');
+
+  return html;
 }
 
 // Service worker registration (enables offline use once installed)
